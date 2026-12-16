@@ -1,4 +1,4 @@
-﻿using Spectre.Console;
+using Spectre.Console;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -23,6 +23,16 @@ public static partial class Logger
     /// 本次运行日志文件所在位置
     /// </summary>
     public static string? LogFilePath { get; set; }
+
+    /// <summary>
+    /// 是否输出到控制台。GUI 等非控制台宿主可关闭。
+    /// </summary>
+    public static bool IsConsoleOutputEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 日志接收器。为空时不做额外分发。
+    /// </summary>
+    public static ILogSink? Sink { get; set; }
 
     // 读写锁
     static ReaderWriterLockSlim LogWriteLock = new ReaderWriterLockSlim();
@@ -91,19 +101,24 @@ public static partial class Logger
         return DateTime.Now.ToString("HH:mm:ss.fff");
     }
 
-    private static void HandleLog(string write, string subWrite = "")
+    private static void HandleLog(string write, string subWrite = "", LogLevel level = LogLevel.INFO, string? message = null)
     {
         try
         {
-            if (subWrite == "")
+            if (IsConsoleOutputEnabled)
             {
-                CustomAnsiConsole.MarkupLine(write);
+                if (subWrite == "")
+                {
+                    CustomAnsiConsole.MarkupLine(write);
+                }
+                else
+                {
+                    CustomAnsiConsole.Markup(write);
+                    Console.WriteLine(subWrite);
+                }
             }
-            else
-            {
-                CustomAnsiConsole.Markup(write);
-                Console.WriteLine(subWrite);
-            }
+
+            DispatchToSink(level, message ?? (write + subWrite));
 
             if (!IsWriteFile || !File.Exists(LogFilePath)) return;
             
@@ -127,6 +142,21 @@ public static partial class Logger
         }
     }
 
+    private static void DispatchToSink(LogLevel level, string rawMessage)
+    {
+        var sink = Sink;
+        if (sink == null) return;
+
+        try
+        {
+            sink.OnLog(new LogEntry(level, rawMessage.RemoveMarkup()));
+        }
+        catch
+        {
+            // 接收器异常不应影响日志本身
+        }
+    }
+
     private static string ReplaceVars(string data, params object[] ps)
     {
         for (int i = 0; i < ps.Length; i++)
@@ -143,7 +173,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline #548c26]INFO[/] : ";
-        HandleLog(write, data);
+        HandleLog(write, data, LogLevel.INFO, data);
     }
 
     public static void InfoMarkUp(string data, params object[] ps)
@@ -152,7 +182,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline #548c26]INFO[/] : " + data;
-        HandleLog(write);
+        HandleLog(write, "", LogLevel.INFO, data);
     }
 
     public static void Debug(string data, params object[] ps)
@@ -161,7 +191,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline grey]DEBUG[/]: ";
-        HandleLog(write, data);
+        HandleLog(write, data, LogLevel.DEBUG, data);
     }
 
     public static void DebugMarkUp(string data, params object[] ps)
@@ -170,7 +200,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline grey]DEBUG[/]: " + data;
-        HandleLog(write);
+        HandleLog(write, "", LogLevel.DEBUG, data);
     }
 
     public static void Warn(string data, params object[] ps)
@@ -179,7 +209,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline #a89022]WARN[/] : ";
-        HandleLog(write, data);
+        HandleLog(write, data, LogLevel.WARN, data);
     }
 
     public static void WarnMarkUp(string data, params object[] ps)
@@ -188,7 +218,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline #a89022]WARN[/] : " + data;
-        HandleLog(write);
+        HandleLog(write, "", LogLevel.WARN, data);
     }
 
     public static void Error(string data, params object[] ps)
@@ -197,7 +227,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline red1]ERROR[/]: ";
-        HandleLog(write, data);
+        HandleLog(write, data, LogLevel.ERROR, data);
     }
 
     public static void ErrorMarkUp(string data, params object[] ps)
@@ -206,7 +236,7 @@ public static partial class Logger
         
         data = ReplaceVars(data, ps);
         var write = GetCurrTime() + " " + "[underline red1]ERROR[/]: " + data;
-        HandleLog(write);
+        HandleLog(write, "", LogLevel.ERROR, data);
     }
 
     public static void ErrorMarkUp(Exception exception)

@@ -275,4 +275,28 @@ internal class MyOption
     /// See: <see cref="CommandInvoker.LiveFixVttByAudio"/>.
     /// </summary>
     public bool LiveFixVttByAudio { get; set; }
+
+    /// <summary>
+    /// 为 GUI 等非命令行宿主生成一份与命令行默认值一致的配置。
+    /// </summary>
+    /// <param name="input">输入链接</param>
+    public static MyOption CreateDefault(string input)
+    {
+        return new MyOption
+        {
+            Input = input,
+            LogLevel = Common.Log.LogLevel.INFO,
+            SubtitleFormat = Enum.SubtitleFormat.SRT,
+            ThreadCount = Environment.ProcessorCount,
+            DownloadRetryCount = 3,
+            HttpRequestTimeout = 100,
+            DecryptionEngine = DecryptEngine.MP4DECRYPT,
+            UseSystemProxy = true,
+            LiveTakeCount = 16,
+            NoDateInfo = false,
+            NoLog = false,
+            // GUI 由自身版本号提示更新，不再联网检查
+            DisableUpdateCheck = true,
+        };
+    }
 }
