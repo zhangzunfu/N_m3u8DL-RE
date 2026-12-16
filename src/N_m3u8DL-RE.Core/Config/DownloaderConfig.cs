@@ -22,4 +22,8 @@ internal class DownloaderConfig
     /// 请求头
     /// </summary>
     public Dictionary<string, string> Headers { get; set; } = new Dictionary<string, string>();
+    /// <summary>
+    /// 进度宿主。默认走终端进度条，GUI 会替换为 Web 端实现。
+    /// </summary>
+    public Job.IProgressHost ProgressHost { get; set; } = Job.TerminalProgressHost.Instance;
 }

@@ -1,4 +1,4 @@
-﻿using Mp4SubtitleParser;
+using Mp4SubtitleParser;
 using N_m3u8DL_RE.Column;
 using N_m3u8DL_RE.Common.Entity;
 using N_m3u8DL_RE.Common.Enum;
@@ -18,6 +18,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks.Dataflow;
 using N_m3u8DL_RE.Enum;
+using N_m3u8DL_RE.Job;
 
 namespace N_m3u8DL_RE.DownloadManager;
 
@@ -147,7 +148,7 @@ internal class SimpleLiveRecordManager2
         }
     }
 
-    private async Task<bool> RecordStreamAsync(StreamSpec streamSpec, ProgressTask task, SpeedContainer speedContainer, BufferBlock<List<MediaSegment>> source)
+    private async Task<bool> RecordStreamAsync(StreamSpec streamSpec, IJobTask task, SpeedContainer speedContainer, BufferBlock<List<MediaSegment>> source, CancellationToken cancellationToken)
     {
         var baseTimestamp = PublishDateTime == null ? 0L : (long)(PublishDateTime.Value.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, 0)).TotalMilliseconds;
         var decryptionBinaryPath = DownloaderConfig.MyOptions.DecryptionBinaryPath!;
@@ -211,7 +212,7 @@ internal class SimpleLiveRecordManager2
                 }
 
                 var path = Path.Combine(tmpDir, "_init.mp4.tmp");
-                var result = await Downloader.DownloadSegmentAsync(streamSpec.Playlist.MediaInit, path, speedContainer, headers);
+                var result = await Downloader.DownloadSegmentAsync(streamSpec.Playlist.MediaInit, path, speedContainer, headers, cancellationToken);
                 FileDic[streamSpec.Playlist.MediaInit] = result;
                 if (result is not { Success: true })
                 {
@@ -277,7 +278,7 @@ internal class SimpleLiveRecordManager2
                 var filename = GetSegmentName(seg, allHasDatetime, SamePathDic[task.Id]);
                 var index = seg.Index;
                 var path = Path.Combine(tmpDir, filename + $".{streamSpec.Extension ?? "clip"}.tmp");
-                var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers);
+                var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers, cancellationToken);
                 FileDic[seg] = result;
                 if (result is not { Success: true })
                 {
@@ -359,7 +360,7 @@ internal class SimpleLiveRecordManager2
                 var filename = GetSegmentName(seg, allHasDatetime, SamePathDic[task.Id]);
                 var index = seg.Index;
                 var path = Path.Combine(tmpDir, filename + $".{streamSpec.Extension ?? "clip"}.tmp");
-                var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers);
+                var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers, cancellationToken);
                 FileDic[seg] = result;
                 if (result is { Success: true })
                     task.Increment(1);
@@ -672,7 +673,7 @@ internal class SimpleLiveRecordManager2
         return true;
     }
 
-    private async Task PlayListProduceAsync(Dictionary<StreamSpec, ProgressTask> dic)
+    private async Task PlayListProduceAsync(Dictionary<StreamSpec, IJobTask> dic)
     {
         while (!STOP_FLAG)
         {
@@ -779,7 +780,7 @@ internal class SimpleLiveRecordManager2
         }
     }
 
-    private void FilterMediaSegments(StreamSpec streamSpec, ProgressTask task, bool allHasDatetime, bool allSamePath)
+    private void FilterMediaSegments(StreamSpec streamSpec, IJobTask task, bool allHasDatetime, bool allSamePath)
     {
         if (string.IsNullOrEmpty(LastFileNameDic[task.Id]) && DateTimeDic[task.Id] == 0) return;
 
@@ -819,11 +820,18 @@ internal class SimpleLiveRecordManager2
         }
     }
 
-    public async Task<bool> StartRecordAsync()
+    public async Task<bool> StartRecordAsync(CancellationToken cancellationToken = default)
     {
         var takeLastCount = DownloaderConfig.MyOptions.LiveTakeCount;
-        ConcurrentDictionary<int, SpeedContainer> SpeedContainerDic = new(); // 速度计算
+        var monitor = new JobProgressMonitor(DownloaderConfig.MyOptions.MaxSpeed);
         ConcurrentDictionary<StreamSpec, bool?> Results = new();
+
+        // 外部取消（例如 GUI 点击取消）复用内部的停止标志与取消源
+        using var registration = cancellationToken.Register(() =>
+        {
+            STOP_FLAG = true;
+            try { CancellationTokenSource.Cancel(); } catch { /* ignore */ }
+        });
         // 同步流
         FilterUtil.SyncStreams(SelectedSteams, takeLastCount);
         // 初始化广告关键字正则，仅在启动时记录一次（直播刷新时复用，避免每次刷新刷屏）
@@ -856,9 +864,6 @@ internal class SimpleLiveRecordManager2
             await StreamingUtil.WriteMasterListAsync(SelectedSteams, saveName, saveDir);
         }*/
 
-        var progress = CustomAnsiConsole.Console.Progress().AutoClear(true);
-        progress.AutoRefresh = DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF;
-            
         // 进度条的列定义
         var progressColumns = new ProgressColumn[]
         {
@@ -866,27 +871,20 @@ internal class SimpleLiveRecordManager2
             new RecordingDurationColumn(RecordedDurDic, RefreshedDurDic), // 时长显示
             new RecordingStatusColumn(),
             new PercentageColumn(),
-            new DownloadSpeedColumn(SpeedContainerDic), // 速度计算
+            new DownloadSpeedColumn(monitor), // 速度计算
             new SpinnerColumn(),
         };
         if (DownloaderConfig.MyOptions.NoAnsiColor)
         {
             progressColumns = progressColumns.SkipLast(1).ToArray();
         }
-        progress.Columns(progressColumns);
 
-        await progress.StartAsync(async ctx =>
+        await DownloaderConfig.ProgressHost.RunAsync(monitor, progressColumns, DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF, async ctx =>
         {
             // 创建任务
             var dic = SelectedSteams.Select(item =>
             {
                 var task = ctx.AddTask(item.ToShortShortString(), autoStart: false, maxValue: 0);
-                SpeedContainerDic[task.Id] = new SpeedContainer(); // 速度计算
-                // 限速设置
-                if (DownloaderConfig.MyOptions.MaxSpeed != null)
-                {
-                    SpeedContainerDic[task.Id].SpeedLimit = DownloaderConfig.MyOptions.MaxSpeed.Value;
-                }
                 LastFileNameDic[task.Id] = "";
                 RecordLimitReachedDic[task.Id] = false;
                 LiveEndDic[task.Id] = false;
@@ -909,7 +907,8 @@ internal class SimpleLiveRecordManager2
             // 录制直播时，用户选了几个流就并发录几个
             var options = new ParallelOptions()
             {
-                MaxDegreeOfParallelism = SelectedSteams.Count
+                MaxDegreeOfParallelism = SelectedSteams.Count,
+                CancellationToken = cancellationToken
             };
             // 开始刷新
             var producerTask = PlayListProduceAsync(dic);
@@ -918,7 +917,7 @@ internal class SimpleLiveRecordManager2
             await Parallel.ForEachAsync(dic, options, async (kp, _) =>
             {
                 var task = kp.Value;
-                var consumerTask = RecordStreamAsync(kp.Key, task, SpeedContainerDic[task.Id], BlockDic[task.Id]);
+                var consumerTask = RecordStreamAsync(kp.Key, task, monitor.ContainerOf(task), BlockDic[task.Id], cancellationToken);
                 Results[kp.Key] = await consumerTask;
             });
         });

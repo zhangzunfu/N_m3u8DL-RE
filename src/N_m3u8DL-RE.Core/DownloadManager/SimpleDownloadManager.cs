@@ -1,4 +1,4 @@
-﻿using Mp4SubtitleParser;
+using Mp4SubtitleParser;
 using N_m3u8DL_RE.Column;
 using N_m3u8DL_RE.Common.Entity;
 using N_m3u8DL_RE.Common.Enum;
@@ -14,6 +14,7 @@ using Spectre.Console;
 using System.Collections.Concurrent;
 using System.Text;
 using N_m3u8DL_RE.Enum;
+using N_m3u8DL_RE.Job;
 
 namespace N_m3u8DL_RE.DownloadManager;
 
@@ -77,7 +78,7 @@ internal class SimpleDownloadManager
         }
     }
 
-    private async Task<bool> DownloadStreamAsync(StreamSpec streamSpec, ProgressTask task, SpeedContainer speedContainer)
+    private async Task<bool> DownloadStreamAsync(StreamSpec streamSpec, IJobTask task, SpeedContainer speedContainer, CancellationToken cancellationToken)
     {
         speedContainer.ResetVars();
         bool useAACFilter = false; // ffmpeg合并flag
@@ -166,7 +167,7 @@ internal class SimpleDownloadManager
             }
 
             var path = Path.Combine(tmpDir, "_init.mp4.tmp");
-            var result = await Downloader.DownloadSegmentAsync(streamSpec.Playlist.MediaInit, path, speedContainer, headers);
+            var result = await Downloader.DownloadSegmentAsync(streamSpec.Playlist.MediaInit, path, speedContainer, headers, cancellationToken);
             FileDic[streamSpec.Playlist.MediaInit] = result;
             if (result is not { Success: true })
             {
@@ -229,7 +230,7 @@ internal class SimpleDownloadManager
 
             var index = seg.Index;
             var path = Path.Combine(tmpDir, index.ToString(pad) + $".{streamSpec.Extension ?? "clip"}.tmp");
-            var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers);
+            var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers, cancellationToken);
             FileDic[seg] = result;
             if (result is not { Success: true })
             {
@@ -304,13 +305,14 @@ internal class SimpleDownloadManager
         // 开始下载
         var options = new ParallelOptions()
         {
-            MaxDegreeOfParallelism = DownloaderConfig.MyOptions.ThreadCount
+            MaxDegreeOfParallelism = DownloaderConfig.MyOptions.ThreadCount,
+            CancellationToken = cancellationToken
         };
         await Parallel.ForEachAsync(segments, options, async (seg, _) =>
         {
             var index = seg.Index;
             var path = Path.Combine(tmpDir, index.ToString(pad) + $".{streamSpec.Extension ?? "clip"}.tmp");
-            var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers);
+            var result = await Downloader.DownloadSegmentAsync(seg, path, speedContainer, headers, cancellationToken);
             FileDic[seg] = result;
             if (result is { Success: true })
                 task.Increment(1);
@@ -670,13 +672,11 @@ internal class SimpleDownloadManager
         return true;
     }
 
-    public async Task<bool> StartDownloadAsync()
+    public async Task<bool> StartDownloadAsync(CancellationToken cancellationToken = default)
     {
-        ConcurrentDictionary<int, SpeedContainer> SpeedContainerDic = new(); // 速度计算
         ConcurrentDictionary<StreamSpec, bool?> Results = new();
-            
-        var progress = CustomAnsiConsole.Console.Progress().AutoClear(true);
-        progress.AutoRefresh = DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF;
+        // 速度计算与进度统计统一交给 monitor，终端与 GUI 共用同一套算法
+        var monitor = new JobProgressMonitor(DownloaderConfig.MyOptions.MaxSpeed);
 
         // 进度条的列定义
         var progressColumns = new ProgressColumn[]
@@ -684,8 +684,8 @@ internal class SimpleDownloadManager
             new TaskDescriptionColumn() { Alignment = Justify.Left },
             new ProgressBarColumn(){ Width = 30 },
             new MyPercentageColumn(),
-            new DownloadStatusColumn(SpeedContainerDic),
-            new DownloadSpeedColumn(SpeedContainerDic), // 速度计算
+            new DownloadStatusColumn(monitor),
+            new DownloadSpeedColumn(monitor), // 速度计算
             new RemainingTimeColumn(),
             new SpinnerColumn(),
         };
@@ -693,24 +693,17 @@ internal class SimpleDownloadManager
         {
             progressColumns = progressColumns.SkipLast(1).ToArray();
         }
-        progress.Columns(progressColumns);
 
         if (DownloaderConfig.MyOptions is { MP4RealTimeDecryption: true, DecryptionEngine: not DecryptEngine.SHAKA_PACKAGER, Keys.Length: > 0 })
             Logger.WarnMarkUp($"[darkorange3_1]{ResString.realTimeDecMessage}[/]");
 
-        await progress.StartAsync(async ctx =>
+        await DownloaderConfig.ProgressHost.RunAsync(monitor, progressColumns, DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF, async ctx =>
         {
             // 创建任务
             var dic = SelectedSteams.Select(item =>
             {
                 var description = item.ToShortShortString();
                 var task = ctx.AddTask(description, autoStart: false);
-                SpeedContainerDic[task.Id] = new SpeedContainer(); // 速度计算
-                // 限速设置
-                if (DownloaderConfig.MyOptions.MaxSpeed != null)
-                {
-                    SpeedContainerDic[task.Id].SpeedLimit = DownloaderConfig.MyOptions.MaxSpeed.Value;
-                }
                 return (item, task);
             }).ToDictionary(item => item.item, item => item.task);
 
@@ -720,19 +713,21 @@ internal class SimpleDownloadManager
                 foreach (var kp in dic)
                 {
                     var task = kp.Value;
-                    var result = await DownloadStreamAsync(kp.Key, task, SpeedContainerDic[task.Id]);
+                    var result = await DownloadStreamAsync(kp.Key, task, monitor.ContainerOf(task), cancellationToken);
                     Results[kp.Key] = result;
                     // 失败不再下载后续
                     if (!result) break;
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
             else
             {
                 // 并发下载
-                await Parallel.ForEachAsync(dic, async (kp, _) =>
+                var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
+                await Parallel.ForEachAsync(dic, parallelOptions, async (kp, _) =>
                 {
                     var task = kp.Value;
-                    var result = await DownloadStreamAsync(kp.Key, task, SpeedContainerDic[task.Id]);
+                    var result = await DownloadStreamAsync(kp.Key, task, monitor.ContainerOf(task), cancellationToken);
                     Results[kp.Key] = result;
                 });
             }

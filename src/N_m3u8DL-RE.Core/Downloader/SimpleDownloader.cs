@@ -21,10 +21,10 @@ internal class SimpleDownloader : IDownloader
         DownloaderConfig = config;
     }
 
-    public async Task<DownloadResult?> DownloadSegmentAsync(MediaSegment segment, string savePath, SpeedContainer speedContainer, Dictionary<string, string>? headers = null)
+    public async Task<DownloadResult?> DownloadSegmentAsync(MediaSegment segment, string savePath, SpeedContainer speedContainer, Dictionary<string, string>? headers = null, CancellationToken cancellationToken = default)
     {
         var url = segment.Url;
-        var (des, dResult) = await DownClipAsync(url, savePath, speedContainer, segment.StartRange, segment.StopRange, headers, DownloaderConfig.MyOptions.DownloadRetryCount);
+        var (des, dResult) = await DownClipAsync(url, savePath, speedContainer, segment.StartRange, segment.StopRange, headers, DownloaderConfig.MyOptions.DownloadRetryCount, cancellationToken);
         if (dResult is { Success: true } && dResult.ActualFilePath != des)
         {
             switch (segment.EncryptInfo.Method)
@@ -76,13 +76,13 @@ internal class SimpleDownloader : IDownloader
         return dResult;
     }
 
-    private async Task<(string des, DownloadResult? dResult)> DownClipAsync(string url, string path, SpeedContainer speedContainer, long? fromPosition, long? toPosition, Dictionary<string, string>? headers = null, int retryCount = 3)
+    private async Task<(string des, DownloadResult? dResult)> DownClipAsync(string url, string path, SpeedContainer speedContainer, long? fromPosition, long? toPosition, Dictionary<string, string>? headers = null, int retryCount = 3, CancellationToken cancellationToken = default)
     {
         CancellationTokenSource? cancellationTokenSource = null;
         retry:
         try
         {
-            cancellationTokenSource = new();
+            cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var des = Path.ChangeExtension(path, null);
 
             // 已下载跳过
@@ -119,16 +119,23 @@ internal class SimpleDownloader : IDownloader
 
             // 调用下载
             var result = await DownloadUtil.DownloadToFileAsync(url, path, speedContainer, cancellationTokenSource, headers, fromPosition, toPosition);
+            // 外部取消时直接抛出，避免被当成失败分片继续重试
+            cancellationToken.ThrowIfCancellationRequested();
             return (des, result);
 
             throw new Exception("please retry");
         }
         catch (Exception ex)
         {
+            // 外部取消（用户点击取消或任务被终止）不参与重试
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
             Logger.DebugMarkUp($"[grey]{ex.Message.EscapeMarkup()} retryCount: {retryCount}[/]");
             Logger.Debug(url + " " + ex);
             Logger.Extra($"Ah oh!{Environment.NewLine}RetryCount => {retryCount}{Environment.NewLine}Exception  => {ex.Message}{Environment.NewLine}Url        => {url}");
-            if (retryCount-- > 0)
+            if (retryCount-- > 0 && !cancellationToken.IsCancellationRequested)
             {
                 await Task.Delay(1000);
                 goto retry;

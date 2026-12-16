@@ -331,7 +331,7 @@ internal sealed class DownloadJob
     /// <summary>
     /// 下载阶段：加载播放列表、应用范围/广告过滤，并按类型分发给对应的下载管理器。
     /// </summary>
-    public async Task<JobOutcome> DownloadAsync(IReadOnlyList<StreamSpec> selectedStreams)
+    public async Task<JobOutcome> DownloadAsync(IReadOnlyList<StreamSpec> selectedStreams, CancellationToken cancellationToken = default)
     {
         var option = _option;
         var extractor = _extractor ?? throw new InvalidOperationException("ProbeAsync must be called first.");
@@ -404,18 +404,18 @@ internal sealed class DownloadJob
         if (extractor.ExtractorType == ExtractorType.HTTP_LIVE)
         {
             var sldm = new HTTPLiveRecordManager(downloadConfig, selectedStreams.ToList(), extractor);
-            result = await sldm.StartRecordAsync();
+            result = await sldm.StartRecordAsync(cancellationToken);
         }
         else if (!livingFlag)
         {
             // 开始下载
             var sdm = new SimpleDownloadManager(downloadConfig, selectedStreams.ToList(), extractor);
-            result = await sdm.StartDownloadAsync();
+            result = await sdm.StartDownloadAsync(cancellationToken);
         }
         else
         {
             var sldm = new SimpleLiveRecordManager2(downloadConfig, selectedStreams.ToList(), extractor);
-            result = await sldm.StartRecordAsync();
+            result = await sldm.StartRecordAsync(cancellationToken);
         }
 
         return result ? JobOutcome.Succeeded : JobOutcome.Failed;

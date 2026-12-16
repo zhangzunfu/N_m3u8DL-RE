@@ -1,4 +1,4 @@
-﻿using N_m3u8DL_RE.Column;
+using N_m3u8DL_RE.Column;
 using N_m3u8DL_RE.Common.Entity;
 using N_m3u8DL_RE.Common.Log;
 using N_m3u8DL_RE.Common.Resource;
@@ -6,6 +6,7 @@ using N_m3u8DL_RE.Common.Util;
 using N_m3u8DL_RE.Config;
 using N_m3u8DL_RE.Downloader;
 using N_m3u8DL_RE.Entity;
+using N_m3u8DL_RE.Job;
 using N_m3u8DL_RE.Parser;
 using N_m3u8DL_RE.Util;
 using Spectre.Console;
@@ -42,7 +43,7 @@ internal class HTTPLiveRecordManager
         SelectedSteams = selectedSteams;
     }
 
-    private async Task<bool> RecordStreamAsync(StreamSpec streamSpec, ProgressTask task, SpeedContainer speedContainer)
+    private async Task<bool> RecordStreamAsync(StreamSpec streamSpec, IJobTask task, SpeedContainer speedContainer)
     {
         task.MaxValue = 1;
         task.StartTask();
@@ -223,13 +224,17 @@ internal class HTTPLiveRecordManager
         }
     }
 
-    public async Task<bool> StartRecordAsync()
+    public async Task<bool> StartRecordAsync(CancellationToken cancellationToken = default)
     {
-        ConcurrentDictionary<int, SpeedContainer> SpeedContainerDic = new(); // 速度计算
         ConcurrentDictionary<StreamSpec, bool?> Results = new();
+        var monitor = new JobProgressMonitor(DownloaderConfig.MyOptions.MaxSpeed);
 
-        var progress = CustomAnsiConsole.Console.Progress().AutoClear(true);
-        progress.AutoRefresh = DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF;
+        // 外部取消（例如 GUI 点击取消）复用内部的停止标志与取消源
+        using var registration = cancellationToken.Register(() =>
+        {
+            STOP_FLAG = true;
+            try { CancellationTokenSource.Cancel(); } catch { /* ignore */ }
+        });
 
         // 进度条的列定义
         var progressColumns = new ProgressColumn[]
@@ -238,22 +243,20 @@ internal class HTTPLiveRecordManager
             new RecordingDurationColumn(RecordingDurDic), // 时长显示
             new RecordingSizeColumn(RecordingSizeDic), // 大小显示
             new RecordingStatusColumn(),
-            new DownloadSpeedColumn(SpeedContainerDic), // 速度计算
+            new DownloadSpeedColumn(monitor), // 速度计算
             new SpinnerColumn(),
         };
         if (DownloaderConfig.MyOptions.NoAnsiColor)
         {
             progressColumns = progressColumns.SkipLast(1).ToArray();
         }
-        progress.Columns(progressColumns);
 
-        await progress.StartAsync(async ctx =>
+        await DownloaderConfig.ProgressHost.RunAsync(monitor, progressColumns, DownloaderConfig.MyOptions.LogLevel != LogLevel.OFF, async ctx =>
         {
             // 创建任务
             var dic = SelectedSteams.Select(item =>
             {
                 var task = ctx.AddTask(item.ToShortString(), autoStart: false, maxValue: 0);
-                SpeedContainerDic[task.Id] = new SpeedContainer(); // 速度计算
                 RecordingDurDic[task.Id] = 0;
                 RecordingSizeDic[task.Id] = 0;
                 return (item, task);
@@ -266,13 +269,14 @@ internal class HTTPLiveRecordManager
             // 录制直播时，用户选了几个流就并发录几个
             var options = new ParallelOptions()
             {
-                MaxDegreeOfParallelism = SelectedSteams.Count
+                MaxDegreeOfParallelism = SelectedSteams.Count,
+                CancellationToken = cancellationToken
             };
             // 并发下载
             await Parallel.ForEachAsync(dic, options, async (kp, _) =>
             {
                 var task = kp.Value;
-                var consumerTask = RecordStreamAsync(kp.Key, task, SpeedContainerDic[task.Id]);
+                var consumerTask = RecordStreamAsync(kp.Key, task, monitor.ContainerOf(task));
                 Results[kp.Key] = await consumerTask;
             });
         });
