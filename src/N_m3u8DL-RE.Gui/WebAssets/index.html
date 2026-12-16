@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>N_m3u8DL-RE</title>
+    <style>
+        body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem; background: #14161a; color: #e6e6e6; }
+        code { background: #222831; padding: .1rem .3rem; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>N_m3u8DL-RE GUI</h1>
+    <p>服务已启动，正在等待前端资源。</p>
+    <pre id="info">loading...</pre>
+    <script>
+        const token = "__RE_TOKEN__";
+        fetch("/api/info", { headers: { "X-RE-Token": token } })
+            .then(r => r.json())
+            .then(d => { document.getElementById("info").textContent = JSON.stringify(d, null, 2); })
+            .catch(e => { document.getElementById("info").textContent = String(e); });
+    </script>
+</body>
+</html>

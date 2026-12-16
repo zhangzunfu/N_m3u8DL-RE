@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Windows 下为无控制台窗口的 WinExe；其它平台保留 Exe 以便本机联调 -->
+    <OutputType Condition="$([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
+    <OutputType Condition="!$([MSBuild]::IsOSPlatform('Windows'))">Exe</OutputType>
+    <RootNamespace>N_m3u8DL_RE.Gui</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>13.0</LangVersion>
+    <Version>0.6.0</Version>
+
+    <!-- 与 CLI 一致的 Native AOT / 裁剪策略 -->
+    <PublishAot>true</PublishAot>
+    <TrimMode>full</TrimMode>
+    <IlcTrimMetadata>true</IlcTrimMetadata>
+    <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>zh-CN;zh-TW;en-US</SatelliteResourceLanguages>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\N_m3u8DL-RE.Core\N_m3u8DL-RE.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 前端为静态资源，嵌入程序集，避免单文件发布后路径失效 -->
+    <EmbeddedResource Include="WebAssets\**\*" />
+  </ItemGroup>
+
+</Project>
