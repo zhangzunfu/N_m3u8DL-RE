@@ -193,20 +193,20 @@ internal sealed class GuiHost : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", (Delegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
-        app.MapGet("/assets/{name}", (Delegate)((HttpContext ctx, string name) => AssetStore.WriteAsync(ctx, name, token)));
+        app.MapGet("/", (RequestDelegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
+        app.MapGet("/assets/{name}", (RequestDelegate)(ctx => AssetStore.WriteAsync(ctx, ctx.Request.RouteValues["name"]?.ToString() ?? "", token)));
 
-        app.MapGet("/api/info", (Delegate)(async (HttpContext ctx) =>
+        app.MapGet("/api/info", (RequestDelegate)(async (HttpContext ctx) =>
             await ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
 
-        app.MapGet("/api/status", (Delegate)(async (HttpContext ctx) =>
+        app.MapGet("/api/status", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
             await ApiResponse.Json(ctx, service.Current, GuiJsonContext.Default.JobStateDto);
         }));
 
         // 解析清单
-        app.MapPost("/api/probe", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/probe", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.ProbeRequest);
@@ -232,7 +232,7 @@ internal sealed class GuiHost : IAsyncDisposable
         }));
 
         // 开始下载
-        app.MapPost("/api/start", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/start", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.StartRequest);
@@ -254,21 +254,21 @@ internal sealed class GuiHost : IAsyncDisposable
         }));
 
         // 取消
-        app.MapPost("/api/cancel", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/cancel", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
             await ApiResponse.Json(ctx, service.Cancel(), GuiJsonContext.Default.JobStateDto);
         }));
 
         // 目录校验
-        app.MapPost("/api/fs/validate", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/fs/validate", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
             await ApiResponse.Json(ctx, PathValidator.Validate(request?.Path), GuiJsonContext.Default.PathValidationDto);
         }));
 
         // 打开目录
-        app.MapPost("/api/open-folder", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/open-folder", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
             if (request == null || string.IsNullOrWhiteSpace(request.Path) || !Directory.Exists(request.Path))
@@ -282,7 +282,7 @@ internal sealed class GuiHost : IAsyncDisposable
         }));
 
         // 退出程序
-        app.MapPost("/api/shutdown", (Delegate)(async (HttpContext ctx) =>
+        app.MapPost("/api/shutdown", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var lifetime = ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>();
             _ = Task.Delay(150).ContinueWith(_ => lifetime.StopApplication());
@@ -290,7 +290,7 @@ internal sealed class GuiHost : IAsyncDisposable
         }));
 
         // SSE：日志 + 状态 + 进度
-        app.MapGet("/api/events", (Delegate)(async (HttpContext ctx) =>
+        app.MapGet("/api/events", (RequestDelegate)(async (HttpContext ctx) =>
         {
             var sseHub = ctx.RequestServices.GetRequiredService<SseHub>();
             ctx.Response.ContentType = "text/event-stream; charset=utf-8";
