@@ -419,11 +419,8 @@
 
     async function cancel() {
         try {
-            const result = await api('/api/cancel', {});
-            if (result && result.state) {
-                state.jobState = 'canceling';
-                renderJobState();
-            }
+            // 状态完全由服务端 SSE 推送（canceling → canceled），避免本地覆盖造成回退
+            await api('/api/cancel', {});
             toast(t('msg.cancelRequested'));
         } catch (error) {
             toast(error.message);

@@ -6,6 +6,8 @@
     <OutputType Condition="$([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
     <OutputType Condition="!$([MSBuild]::IsOSPlatform('Windows'))">Exe</OutputType>
     <RootNamespace>N_m3u8DL_RE.Gui</RootNamespace>
+    <!-- 发布出来的可执行文件名为 N_m3u8DL-RE-Gui.exe -->
+    <AssemblyName>N_m3u8DL-RE-Gui</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>13.0</LangVersion>

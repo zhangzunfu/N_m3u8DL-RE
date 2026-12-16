@@ -22,6 +22,16 @@ yay -Syu n-m3u8dl-re-git
 
 ---
 
+## GUI (Windows 11, preview)
+
+Besides the CLI, the repository ships a local Web UI build for Windows 11 desktops, released independently from the CLI: launching `N_m3u8DL-RE-Gui.exe` starts a loopback-only service, opens the default browser and lets you submit one URL, pick tracks, then download with live progress, logs and cancel support.
+
+- The GUI needs `ffmpeg` on `PATH` just like the CLI; the header shows the detection result.
+- Build with `dotnet publish src/N_m3u8DL-RE.Gui -r win-x64 -c Release`; pipeline: `.github/workflows/build_gui.yml`.
+- The CLI entry point and its behavior are unchanged; the GUI is only another host of the same parser/downloader code.
+
+---
+
 ## Command line parameters
 
 ```

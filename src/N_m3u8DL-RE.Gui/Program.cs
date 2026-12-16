@@ -196,13 +196,13 @@ internal sealed class GuiHost : IAsyncDisposable
         app.MapGet("/", (Delegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
         app.MapGet("/assets/{name}", (Delegate)((HttpContext ctx, string name) => AssetStore.WriteAsync(ctx, name, token)));
 
-        app.MapGet("/api/info", (Delegate)((HttpContext ctx) =>
-            ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
+        app.MapGet("/api/info", (Delegate)(async (HttpContext ctx) =>
+            await ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
 
-        app.MapGet("/api/status", (Delegate)((HttpContext ctx) =>
+        app.MapGet("/api/status", (Delegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
-            return ApiResponse.Json(ctx, service.Current, GuiJsonContext.Default.JobStateDto);
+            await ApiResponse.Json(ctx, service.Current, GuiJsonContext.Default.JobStateDto);
         }));
 
         // 解析清单
@@ -212,21 +212,22 @@ internal sealed class GuiHost : IAsyncDisposable
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.ProbeRequest);
             if (request == null)
             {
-                return ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
+                await ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
+                return;
             }
 
             try
             {
                 var result = await service.ProbeAsync(request);
-                return ApiResponse.Json(ctx, result, GuiJsonContext.Default.ProbeResponseDto);
+                await ApiResponse.Json(ctx, result, GuiJsonContext.Default.ProbeResponseDto);
             }
             catch (ApiException ex)
             {
-                return ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
+                await ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
             }
             catch (Exception ex)
             {
-                return ApiResponse.Error(ctx, "probe-failed", ex.Message, StatusCodes.Status500InternalServerError);
+                await ApiResponse.Error(ctx, "probe-failed", ex.Message, StatusCodes.Status500InternalServerError);
             }
         }));
 
@@ -237,32 +238,33 @@ internal sealed class GuiHost : IAsyncDisposable
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.StartRequest);
             if (request == null)
             {
-                return ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
+                await ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
+                return;
             }
 
             try
             {
                 var state = service.Start(request);
-                return ApiResponse.Json(ctx, state, GuiJsonContext.Default.JobStateDto);
+                await ApiResponse.Json(ctx, state, GuiJsonContext.Default.JobStateDto);
             }
             catch (ApiException ex)
             {
-                return ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
+                await ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
             }
         }));
 
         // 取消
-        app.MapPost("/api/cancel", (Delegate)((HttpContext ctx) =>
+        app.MapPost("/api/cancel", (Delegate)(async (HttpContext ctx) =>
         {
             var service = ctx.RequestServices.GetRequiredService<JobService>();
-            return ApiResponse.Json(ctx, service.Cancel(), GuiJsonContext.Default.JobStateDto);
+            await ApiResponse.Json(ctx, service.Cancel(), GuiJsonContext.Default.JobStateDto);
         }));
 
         // 目录校验
         app.MapPost("/api/fs/validate", (Delegate)(async (HttpContext ctx) =>
         {
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
-            return ApiResponse.Json(ctx, PathValidator.Validate(request?.Path), GuiJsonContext.Default.PathValidationDto);
+            await ApiResponse.Json(ctx, PathValidator.Validate(request?.Path), GuiJsonContext.Default.PathValidationDto);
         }));
 
         // 打开目录
@@ -271,19 +273,20 @@ internal sealed class GuiHost : IAsyncDisposable
             var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
             if (request == null || string.IsNullOrWhiteSpace(request.Path) || !Directory.Exists(request.Path))
             {
-                return ApiResponse.Error(ctx, "not-found", "Directory not found.", StatusCodes.Status404NotFound);
+                await ApiResponse.Error(ctx, "not-found", "Directory not found.", StatusCodes.Status404NotFound);
+                return;
             }
 
             FolderLauncher.Open(request.Path);
-            return ApiResponse.Ok(ctx);
+            await ApiResponse.Ok(ctx);
         }));
 
         // 退出程序
-        app.MapPost("/api/shutdown", (Delegate)((HttpContext ctx) =>
+        app.MapPost("/api/shutdown", (Delegate)(async (HttpContext ctx) =>
         {
             var lifetime = ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>();
             _ = Task.Delay(150).ContinueWith(_ => lifetime.StopApplication());
-            return ApiResponse.Ok(ctx);
+            await ApiResponse.Ok(ctx);
         }));
 
         // SSE：日志 + 状态 + 进度

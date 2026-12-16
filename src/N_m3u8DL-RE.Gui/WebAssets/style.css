@@ -25,6 +25,7 @@ body {
 
 header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 14px 20px;
@@ -129,6 +130,8 @@ button.danger { color: var(--error); border-color: rgba(227, 93, 106, .45); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 .hint { color: var(--text-dim); font-size: 12px; }
+
+#probe-info { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
 .hint.ok { color: var(--ok); }
 .hint.error { color: var(--error); }
 

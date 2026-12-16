@@ -1,0 +1,87 @@
+name: Build Gui (Windows 11)
+
+# 本地 Web UI 版 GUI 独立发版，不参与 CLI 的发布矩阵
+on:
+  workflow_dispatch:
+    inputs:
+      doRelease:
+        description: 'Publish a separate GUI release'
+        type: boolean
+        default: false
+        required: false
+      tag:
+        description: 'Release version tag (e.g. v0.6.0-gui)'
+        required: true
+      ref:
+        type: string
+        description: 'Git ref from which to build'
+        required: true
+        default: 'main'
+
+env:
+  DOTNET_SDK_VERSION: "10.0.300"
+
+jobs:
+  set-date:
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.get_date.outputs.date }}
+    steps:
+      - name: Get Date in UTC+8
+        id: get_date
+        run: |
+          DATE=$(date -u -d '8 hours' +'%Y%m%d')
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+
+  build-win-gui-x64:
+    runs-on: windows-latest
+    needs: set-date
+
+    steps:
+      - uses: actions/checkout@v1
+        with:
+          ref: ${{ github.event.inputs.ref }}
+
+      - name: Install zip
+        run: choco install zip --no-progress --yes
+
+      - name: Set up dotnet
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Publish GUI (Native AOT, win-x64)
+        run: dotnet publish src/N_m3u8DL-RE.Gui -r win-x64 -c Release -o artifact-gui
+
+      - name: Package [win-gui-x64]
+        run: |
+          cd artifact-gui
+          zip ../N_m3u8DL-RE-Gui_${{ needs.set-date.outputs.date }}_win-x64.zip N_m3u8DL-RE-Gui.exe
+
+      - name: Upload Artifact [win-gui-x64]
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-gui-x64
+          path: N_m3u8DL-RE-Gui_${{ needs.set-date.outputs.date }}_win-x64.zip
+
+  create_gui_release:
+    name: Create GUI release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: ${{ github.event.inputs.doRelease == 'true' }}
+    needs: [set-date, build-win-gui-x64]
+
+    steps:
+      - name: Fetch artifacts
+        uses: actions/download-artifact@v4
+
+      - name: Create GitHub Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: gui-${{ github.event.inputs.tag }}
+          name: N_m3u8DL-RE GUI ${{ github.event.inputs.tag }}
+          artifacts: "win-gui-x64/*"
+          draft: false
+          allowUpdates: true
+          generateReleaseNotes: true

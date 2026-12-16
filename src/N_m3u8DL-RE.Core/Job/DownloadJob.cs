@@ -60,7 +60,10 @@ internal sealed class DownloadJob
     {
         var option = _option;
 
-        HTTPUtil.AppHttpClient.Timeout = TimeSpan.FromSeconds(option.HttpRequestTimeout);
+        // HttpClient 的 Timeout/代理只能在首个请求前设置；
+        // GUI 会在同一进程内反复解析，这里对重复设置做兜底。
+        TryApplyHttpSettings(option);
+
         if (UseConsole)
         {
             if (Console.IsOutputRedirected || Console.IsErrorRedirected)
@@ -81,17 +84,6 @@ internal sealed class DownloadJob
         Logger.InitLogFile();
         Logger.LogLevel = option.LogLevel;
         Logger.Info(JobInfo.VersionInfo);
-
-        if (option.UseSystemProxy == false)
-        {
-            HTTPUtil.HttpClientHandler.UseProxy = false;
-        }
-
-        if (option.CustomProxy != null)
-        {
-            HTTPUtil.HttpClientHandler.Proxy = option.CustomProxy;
-            HTTPUtil.HttpClientHandler.UseProxy = true;
-        }
 
         // 检查互斥的选项
         if (option is { MuxAfterDone: false, MuxImports.Count: > 0 })
@@ -425,6 +417,40 @@ internal sealed class DownloadJob
         }
 
         return result ? JobOutcome.Succeeded : JobOutcome.Failed;
+    }
+
+    /// <summary>
+    /// 应用超时与代理设置。HttpClient 一旦发出过请求，这些属性就不能再改，
+    /// 此时保留已有设置并忽略本次修改（CLI 单次运行不受影响）。
+    /// </summary>
+    private static void TryApplyHttpSettings(MyOption option)
+    {
+        try
+        {
+            HTTPUtil.AppHttpClient.Timeout = TimeSpan.FromSeconds(option.HttpRequestTimeout);
+        }
+        catch (InvalidOperationException)
+        {
+            // 已有请求发出，保留原超时设置
+        }
+
+        try
+        {
+            if (option.UseSystemProxy == false)
+            {
+                HTTPUtil.HttpClientHandler.UseProxy = false;
+            }
+
+            if (option.CustomProxy != null)
+            {
+                HTTPUtil.HttpClientHandler.Proxy = option.CustomProxy;
+                HTTPUtil.HttpClientHandler.UseProxy = true;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // 已有请求发出，保留原代理设置
+        }
     }
 
     private static int GetOrder(StreamSpec streamSpec)

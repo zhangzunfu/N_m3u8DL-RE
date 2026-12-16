@@ -16,7 +16,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="N_m3u8DL-RE" />
     <InternalsVisibleTo Include="N_m3u8DL-RE.Tests" />
-    <InternalsVisibleTo Include="N_m3u8DL-RE.Gui" />
+    <InternalsVisibleTo Include="N_m3u8DL-RE-Gui" />
   </ItemGroup>
 
 </Project>
