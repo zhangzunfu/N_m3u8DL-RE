@@ -49,6 +49,11 @@ internal sealed class DownloadJob
     public Func<List<StreamSpec>, List<StreamSpec>>? StreamSelector { get; init; }
 
     /// <summary>
+    /// 进度宿主。默认走终端进度条，GUI 会注入 Web 端实现。
+    /// </summary>
+    public IProgressHost ProgressHost { get; init; } = TerminalProgressHost.Instance;
+
+    /// <summary>
     /// 探针阶段：初始化运行环境、解析清单、输出轨道信息。
     /// </summary>
     public async Task<ProbeResult> ProbeAsync()
@@ -397,6 +402,7 @@ internal sealed class DownloadJob
             MyOptions = option,
             DirPrefix = _tmpDir,
             Headers = _parserConfig!.Headers, // 使用命令行解析得到的Headers
+            ProgressHost = ProgressHost,
         };
 
         var result = false;
