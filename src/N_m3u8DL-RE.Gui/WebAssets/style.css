@@ -42,6 +42,20 @@ header h1 {
     margin: 0;
 }
 
+header .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+header .actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+}
+
 .badge {
     font-size: 12px;
     color: var(--text-dim);
@@ -277,3 +291,8 @@ table.tracks tbody tr:hover { background: rgba(79, 140, 255, .06); }
 }
 
 .toast.show { opacity: 1; transform: translateY(0); }
+
+/* 窄窗口下隐藏次要徽标，保证“退出”按钮完整可见 */
+@media (max-width: 760px) {
+    #version, #ffmpeg { display: none; }
+}
