@@ -32,6 +32,13 @@ internal static class Program
             StartupLog.Info($"系统: {RuntimeInformation.OSDescription}");
             StartupLog.Info($"运行时: {RuntimeInformation.FrameworkDescription}; AOT={!RuntimeFeature.IsDynamicCodeSupported}");
 
+            var exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+            {
+                var info = new FileInfo(exePath);
+                StartupLog.Info($"程序文件: {info.Length} 字节, 修改时间 {info.LastWriteTimeUtc:yyyy-MM-dd HH:mm:ss}Z");
+            }
+
             return RunAsync(args).GetAwaiter().GetResult();
         }
         catch (Exception ex)
@@ -122,6 +129,7 @@ internal sealed record GuiStartupOptions(bool OpenBrowser, int Port, bool ShowCo
 internal static class StartupLog
 {
     private static readonly object Gate = new();
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
     private static string? _path;
 
     public static string? Path => _path;
@@ -155,7 +163,7 @@ internal static class StartupLog
                     Directory.CreateDirectory(dir);
                 }
 
-                File.AppendAllText(candidate, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===={Environment.NewLine}", Encoding.UTF8);
+                File.AppendAllText(candidate, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===={Environment.NewLine}", Utf8NoBom);
                 _path = candidate;
                 break;
             }
@@ -207,7 +215,7 @@ internal static class StartupLog
         {
             lock (Gate)
             {
-                File.AppendAllText(_path, line + Environment.NewLine, Encoding.UTF8);
+                File.AppendAllText(_path, line + Environment.NewLine, Utf8NoBom);
             }
         }
         catch
@@ -467,11 +475,14 @@ internal sealed class GuiHost : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", (Delegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
-        app.MapGet("/assets/{name}", (Delegate)((HttpContext ctx, string name) => AssetStore.WriteAsync(ctx, name, token)));
+        // 直接使用 RequestDelegate 而非 Delegate 形式的 handler：
+        // 后者在 Native AOT 下依赖 RequestDelegateFactory 的反射/表达式构建，容易在裁剪后启动即失败。
+        app.MapGet("/", ctx => AssetStore.WriteAsync(ctx, "index.html", token));
+        app.MapGet("/assets/{name}", ctx =>
+            AssetStore.WriteAsync(ctx, ctx.Request.RouteValues["name"] as string ?? string.Empty, token));
 
-        app.MapGet("/api/info", (Delegate)((HttpContext ctx) =>
-            ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
+        app.MapGet("/api/info", ctx =>
+            ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto));
 
         return app;
     }

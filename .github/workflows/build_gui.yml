@@ -72,11 +72,16 @@ jobs:
       - name: Publish GUI (Native AOT, win-x64)
         run: dotnet publish src/N_m3u8DL-RE.Gui -r win-x64 -c Release -o artifact-gui
 
+      - name: List publish output
+        shell: bash
+        run: ls -la artifact-gui
+
       - name: Package [win-gui-x64]
         shell: bash
         run: |
           cd artifact-gui
-          zip ../N_m3u8DL-RE-Gui_${{ needs.set-date.outputs.date }}_win-x64.zip N_m3u8DL-RE-Gui.exe
+          rm -f *.pdb
+          zip -r ../N_m3u8DL-RE-Gui_${{ needs.set-date.outputs.date }}_win-x64.zip .
 
       - name: Upload Artifact [win-gui-x64]
         uses: actions/upload-artifact@v4

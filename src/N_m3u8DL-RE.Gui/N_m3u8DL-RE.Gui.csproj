@@ -3,22 +3,23 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <!-- Windows 下为无控制台窗口的 WinExe；其它平台保留 Exe 以便本机联调 -->
-    <OutputType Condition="$([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
-    <OutputType Condition="!$([MSBuild]::IsOSPlatform('Windows'))">Exe</OutputType>
+    <!-- 交叉发布 win-x64 时宿主可能不是 Windows，这里同时判断目标 RID，避免打出带控制台的 exe -->
+    <OutputType Condition="$(RuntimeIdentifier.StartsWith('win')) Or $([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
+    <OutputType Condition="!($(RuntimeIdentifier.StartsWith('win')) Or $([MSBuild]::IsOSPlatform('Windows')))">Exe</OutputType>
     <RootNamespace>N_m3u8DL_RE.Gui</RootNamespace>
     <!-- 发布出来的可执行文件名为 N_m3u8DL-RE-Gui.exe -->
     <AssemblyName>N_m3u8DL-RE-Gui</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>13.0</LangVersion>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
 
     <!-- 与 CLI 一致的 Native AOT / 裁剪策略 -->
     <PublishAot>true</PublishAot>
     <TrimMode>full</TrimMode>
     <IlcTrimMetadata>true</IlcTrimMetadata>
     <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
-    <InvariantGlobalization>false</InvariantGlobalization>
+    <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>zh-CN;zh-TW;en-US</SatelliteResourceLanguages>
     <StripSymbols>true</StripSymbols>
   </PropertyGroup>
@@ -30,6 +31,8 @@
   <ItemGroup>
     <!-- 前端为静态资源，嵌入程序集，避免单文件发布后路径失效 -->
     <EmbeddedResource Include="WebAssets\**\*" />
+    <!-- 随发布包附带的运行说明 -->
+    <None Include="PACKAGE-README.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

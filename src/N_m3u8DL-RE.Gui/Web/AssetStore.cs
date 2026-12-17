@@ -11,6 +11,11 @@ internal static class AssetStore
 {
     private const string TokenPlaceholder = "__RE_TOKEN__";
 
+    /// <summary>
+    /// 启动日志里输出内嵌资源清单，便于确认发布包没有漏资源。
+    /// </summary>
+    public static string[] ResourceNames() => typeof(AssetStore).Assembly.GetManifestResourceNames();
+
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         [".html"] = "text/html; charset=utf-8",
