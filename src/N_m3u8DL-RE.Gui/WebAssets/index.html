@@ -110,8 +110,12 @@
                         <h2>
                             <span data-i18n="section.tracks">轨道</span>
                             <span class="badge count" id="track-count">0</span>
+                            <span class="badge selected" id="selected-count">0</span>
                         </h2>
-                        <p class="card-desc" data-i18n="section.tracks.desc">勾选需要下载的视频、音频或字幕</p>
+                        <p class="card-desc">
+                            <span data-i18n="section.tracks.desc">勾选需要下载的视频、音频或字幕</span>
+                            <span class="kind-summary" id="kind-summary"></span>
+                        </p>
                     </div>
                 </div>
                 <div class="card-tools">
@@ -188,7 +192,36 @@
                 <span id="state-text" class="hint"></span>
             </div>
 
+            <div class="summary">
+                <div class="stat">
+                    <span class="stat-label" data-i18n="sum.progress">总进度</span>
+                    <span class="stat-value" id="sum-percent">-</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label" data-i18n="sum.segments">分片</span>
+                    <span class="stat-value" id="sum-segments">-</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label" data-i18n="sum.size">已下载</span>
+                    <span class="stat-value" id="sum-size">-</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label" data-i18n="sum.speed">总速度</span>
+                    <span class="stat-value" id="sum-speed">-</span>
+                </div>
+            </div>
+
+            <div class="task-head">
+                <span data-i18n="task.col.name">名称</span>
+                <span data-i18n="task.col.progress">进度</span>
+                <span class="col-right" data-i18n="task.col.segments">分片</span>
+                <span class="col-right" data-i18n="task.col.size">大小</span>
+                <span class="col-right" data-i18n="task.col.speed">速度</span>
+                <span class="col-right" data-i18n="task.col.state">状态</span>
+            </div>
+
             <div id="tasks"></div>
+            <div class="task-empty" data-i18n="task.preparing">正在准备分片…</div>
 
             <div class="card-foot">
                 <button id="btn-open-output">
@@ -219,12 +252,23 @@
                     </div>
                 </div>
                 <div class="card-tools">
-                    <label class="switch">
-                        <input type="checkbox" id="log-autoscroll" checked />
-                        <span data-i18n="log.autoscroll">自动滚动</span>
-                    </label>
-                    <button class="ghost" id="btn-clear-log" data-i18n="action.clear">清空</button>
+                    <span class="log-total"><b id="log-count">0</b> <span data-i18n="log.lines">行</span></span>
                 </div>
+            </div>
+
+            <div class="log-bar">
+                <div class="filter-group" id="log-filter">
+                    <button class="chip active" data-level="all" data-i18n="log.all">全部</button>
+                    <button class="chip" data-level="info">INFO <b id="cnt-info">0</b></button>
+                    <button class="chip" data-level="warn">WARN <b id="cnt-warn">0</b></button>
+                    <button class="chip" data-level="error">ERROR <b id="cnt-error">0</b></button>
+                </div>
+                <span class="spacer"></span>
+                <label class="switch">
+                    <input type="checkbox" id="log-autoscroll" checked />
+                    <span data-i18n="log.autoscroll">自动滚动</span>
+                </label>
+                <button class="ghost" id="btn-clear-log" data-i18n="action.clear">清空</button>
             </div>
 
             <div class="log-wrap">
@@ -233,6 +277,16 @@
             </div>
         </section>
     </main>
+
+    <footer class="page-foot">
+        <span class="foot-brand">N_m3u8DL-RE</span>
+        <span class="foot-sep">·</span>
+        <span id="footer-version">-</span>
+        <span class="foot-sep">·</span>
+        <span data-i18n="footer.local">本地服务 · 单任务模式</span>
+        <span class="spacer"></span>
+        <span class="foot-host" id="footer-host"></span>
+    </footer>
 
     <div class="toast" id="toast"></div>
 
