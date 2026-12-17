@@ -8,19 +8,36 @@
     <link rel="stylesheet" href="/assets/style.css" />
 </head>
 <body>
-    <header>
+    <div class="backdrop" aria-hidden="true">
+        <span class="blob blob-a"></span>
+        <span class="blob blob-b"></span>
+        <span class="grid"></span>
+    </div>
+
+    <header class="topbar">
         <div class="brand">
-            <h1>N_m3u8DL-RE</h1>
+            <span class="logo" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v11" />
+                    <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+                    <path d="M4.5 19.5h15" />
+                </svg>
+            </span>
+            <div class="brand-text">
+                <h1>N_m3u8DL-RE</h1>
+                <p class="tagline" data-i18n="app.tagline">本地下载控制台</p>
+            </div>
             <span class="badge" id="version">-</span>
             <span class="badge" id="ffmpeg">ffmpeg</span>
         </div>
         <div class="actions">
-            <button id="btn-shutdown" data-i18n="action.exit">退出</button>
             <select id="lang" title="Language">
                 <option value="zh-CN">简体中文</option>
                 <option value="zh-TW">繁體中文</option>
                 <option value="en-US">English</option>
             </select>
+            <button class="ghost" id="btn-shutdown" data-i18n="action.exit">退出</button>
         </div>
     </header>
 
@@ -28,44 +45,86 @@
         <div class="banner" id="banner"></div>
 
         <section class="card" id="card-input">
-            <h2 data-i18n="section.source">任务</h2>
-            <div class="row">
-                <label class="field">
-                    <span data-i18n="field.url">链接</span>
-                    <input type="text" id="input-url" placeholder="https://example.com/index.m3u8" />
-                </label>
-                <button class="primary" id="btn-probe" data-i18n="action.probe">解析</button>
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="section-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                             stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.6 5.33" />
+                            <path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07l1.33-1.33" />
+                        </svg>
+                    </span>
+                    <div class="card-title-text">
+                        <h2 data-i18n="section.source">任务</h2>
+                        <p class="card-desc" data-i18n="section.source.desc">粘贴清单地址，解析后选择轨道</p>
+                    </div>
+                </div>
             </div>
-            <div class="row">
-                <label class="field">
-                    <span data-i18n="field.saveDir">保存目录</span>
-                    <input type="text" id="input-dir" />
-                </label>
-                <button id="btn-open-dir" data-i18n="action.openDir">打开</button>
-                <button id="btn-check-dir" data-i18n="action.checkDir">校验</button>
+
+            <div class="form">
+                <div class="row">
+                    <label class="field">
+                        <span data-i18n="field.url">链接</span>
+                        <input type="text" id="input-url" placeholder="https://example.com/index.m3u8" spellcheck="false" />
+                    </label>
+                    <button class="primary" id="btn-probe">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" />
+                            <path d="m21 21-4.3-4.3" />
+                        </svg>
+                        <span data-i18n="action.probe">解析</span>
+                    </button>
+                </div>
+                <div class="row">
+                    <label class="field">
+                        <span data-i18n="field.saveDir">保存目录</span>
+                        <input type="text" id="input-dir" spellcheck="false" />
+                    </label>
+                    <div class="btn-group">
+                        <button id="btn-open-dir" data-i18n="action.openDir">打开</button>
+                        <button id="btn-check-dir" data-i18n="action.checkDir">校验</button>
+                    </div>
+                </div>
+                <div class="row">
+                    <label class="field">
+                        <span data-i18n="field.saveName">保存名称（可选）</span>
+                        <input type="text" id="input-name" spellcheck="false" />
+                    </label>
+                </div>
+                <div class="hint" id="dir-hint"></div>
             </div>
-            <div class="row">
-                <label class="field">
-                    <span data-i18n="field.saveName">保存名称（可选）</span>
-                    <input type="text" id="input-name" placeholder="" />
-                </label>
-            </div>
-            <div class="hint" id="dir-hint"></div>
         </section>
 
         <section class="card hidden" id="card-tracks">
-            <h2>
-                <span data-i18n="section.tracks">轨道</span>
-                <span class="badge" id="track-count">0</span>
-                <span class="spacer"></span>
-                <button id="btn-select-all" data-i18n="action.selectAll">全选</button>
-                <button id="btn-select-none" data-i18n="action.selectNone">全不选</button>
-            </h2>
-            <div style="overflow:auto">
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="section-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                             stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+                            <path d="m3 13 9 5 9-5" />
+                        </svg>
+                    </span>
+                    <div class="card-title-text">
+                        <h2>
+                            <span data-i18n="section.tracks">轨道</span>
+                            <span class="badge count" id="track-count">0</span>
+                        </h2>
+                        <p class="card-desc" data-i18n="section.tracks.desc">勾选需要下载的视频、音频或字幕</p>
+                    </div>
+                </div>
+                <div class="card-tools">
+                    <button class="ghost" id="btn-select-all" data-i18n="action.selectAll">全选</button>
+                    <button class="ghost" id="btn-select-none" data-i18n="action.selectNone">全不选</button>
+                </div>
+            </div>
+
+            <div class="table-wrap">
                 <table class="tracks">
                     <thead>
                         <tr>
-                            <th style="width:36px"></th>
+                            <th class="col-check"></th>
                             <th data-i18n="table.kind">类型</th>
                             <th data-i18n="table.codecs">编码</th>
                             <th data-i18n="table.resolution">分辨率</th>
@@ -78,43 +137,100 @@
                     <tbody id="track-body"></tbody>
                 </table>
             </div>
-            <div class="row" style="margin-top:12px">
+
+            <div class="card-foot">
                 <span class="hint" id="probe-info"></span>
-                <span class="spacer"></span>
-                <button class="primary" id="btn-start" data-i18n="action.start">开始下载</button>
+                <button class="primary" id="btn-start">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3v12" />
+                        <path d="m7 11 5 5 5-5" />
+                        <path d="M5 21h14" />
+                    </svg>
+                    <span data-i18n="action.start">开始下载</span>
+                </button>
             </div>
         </section>
 
         <section class="card hidden" id="card-progress">
-            <h2>
-                <span data-i18n="section.progress">进度</span>
-                <span class="badge" id="job-state">-</span>
-                <span class="spacer"></span>
-                <button class="danger" id="btn-cancel" data-i18n="action.cancel">取消</button>
-            </h2>
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="section-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                             stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 18V9" />
+                            <path d="M9.5 18V5" />
+                            <path d="M15 18v-6" />
+                            <path d="M20.5 18V8" />
+                        </svg>
+                    </span>
+                    <div class="card-title-text">
+                        <h2>
+                            <span data-i18n="section.progress">进度</span>
+                            <span class="badge state" id="job-state">-</span>
+                        </h2>
+                        <p class="card-desc" data-i18n="section.progress.desc">实时速度、分片进度与任务状态</p>
+                    </div>
+                </div>
+                <div class="card-tools">
+                    <button class="danger" id="btn-cancel">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                        </svg>
+                        <span data-i18n="action.cancel">取消</span>
+                    </button>
+                </div>
+            </div>
+
             <div class="status-line">
                 <span class="dot" id="state-dot"></span>
                 <span id="state-text" class="hint"></span>
             </div>
+
             <div id="tasks"></div>
-            <div class="row" style="margin-top:12px">
-                <button id="btn-open-output" data-i18n="action.openOutput">打开保存目录</button>
+
+            <div class="card-foot">
+                <button id="btn-open-output">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-10Z" />
+                    </svg>
+                    <span data-i18n="action.openOutput">打开保存目录</span>
+                </button>
                 <span class="spacer"></span>
                 <button id="btn-new-task" data-i18n="action.newTask">新建任务</button>
             </div>
         </section>
 
         <section class="card" id="card-log">
-            <h2>
-                <span data-i18n="section.log">日志</span>
-                <span class="spacer"></span>
-                <label class="hint" style="display:flex;align-items:center;gap:6px">
-                    <input type="checkbox" id="log-autoscroll" checked />
-                    <span data-i18n="log.autoscroll">自动滚动</span>
-                </label>
-                <button id="btn-clear-log" data-i18n="action.clear">清空</button>
-            </h2>
-            <div id="log"></div>
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="section-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                             stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m5 7 4 5-4 5" />
+                            <path d="M12 17h7" />
+                        </svg>
+                    </span>
+                    <div class="card-title-text">
+                        <h2 data-i18n="section.log">日志</h2>
+                        <p class="card-desc" data-i18n="section.log.desc">服务端运行日志与错误信息</p>
+                    </div>
+                </div>
+                <div class="card-tools">
+                    <label class="switch">
+                        <input type="checkbox" id="log-autoscroll" checked />
+                        <span data-i18n="log.autoscroll">自动滚动</span>
+                    </label>
+                    <button class="ghost" id="btn-clear-log" data-i18n="action.clear">清空</button>
+                </div>
+            </div>
+
+            <div class="log-wrap">
+                <div id="log"></div>
+                <div class="log-empty" data-i18n="log.empty">（暂无日志）</div>
+            </div>
         </section>
     </main>
 
