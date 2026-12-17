@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -9,7 +13,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using N_m3u8DL_RE.Common.Log;
 using N_m3u8DL_RE.Gui.Api;
 using N_m3u8DL_RE.Gui.Web;
 
@@ -17,19 +20,53 @@ namespace N_m3u8DL_RE.Gui;
 
 internal static class Program
 {
-    public static async Task<int> Main(string[] args)
+    public static int Main(string[] args)
+    {
+        StartupLog.Initialize(args);
+        try
+        {
+            StartupLog.Info("==== 启动 ====");
+            StartupLog.Info($"进程: {Environment.ProcessPath}");
+            StartupLog.Info($"工作目录: {Environment.CurrentDirectory}");
+            StartupLog.Info($"参数: {string.Join(' ', args)}");
+            StartupLog.Info($"系统: {RuntimeInformation.OSDescription}");
+            StartupLog.Info($"运行时: {RuntimeInformation.FrameworkDescription}; AOT={!RuntimeFeature.IsDynamicCodeSupported}");
+
+            return RunAsync(args).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Fatal(ex);
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunAsync(string[] args)
     {
         var options = GuiStartupOptions.Parse(args);
+        StartupLog.Info($"配置: port={options.Port}, openBrowser={options.OpenBrowser}, console={options.ShowConsole}");
+
+        if (options.ShowConsole)
+        {
+            NativeConsole.Attach();
+        }
+
         if (!SingleInstance.TryAcquire(out var instance))
         {
+            StartupLog.Warn("检测到已有实例，本次启动退出。");
             Console.Error.WriteLine("N_m3u8DL-RE GUI is already running.");
+            NativeMessage.Show("N_m3u8DL-RE GUI 已经在运行。\n\n如果看不到界面，请检查浏览器标签页或任务管理器中的既有进程。", "N_m3u8DL-RE GUI");
             return 2;
         }
 
         using (instance)
         {
+            StartupLog.Info($"内嵌资源: {string.Join(", ", AssetStore.ResourceNames())}");
+
             await using var host = await GuiHost.StartAsync(options);
+            StartupLog.Info($"监听地址: {host.Url}");
             Console.WriteLine(host.Url);
+
             if (options.OpenBrowser)
             {
                 BrowserLauncher.Open(host.Url);
@@ -38,16 +75,20 @@ internal static class Program
             await host.WaitForShutdownAsync();
         }
 
+        StartupLog.Info("==== 正常退出 ====");
         return 0;
     }
 }
 
-internal sealed record GuiStartupOptions(bool OpenBrowser, int Port)
+internal sealed record GuiStartupOptions(bool OpenBrowser, int Port, bool ShowConsole, string? LogPath)
 {
     public static GuiStartupOptions Parse(string[] args)
     {
         var openBrowser = true;
         var port = 0;
+        var showConsole = false;
+        string? logPath = null;
+
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -55,19 +96,217 @@ internal sealed record GuiStartupOptions(bool OpenBrowser, int Port)
                 case "--no-browser":
                     openBrowser = false;
                     break;
+                case "--console":
+                case "--debug":
+                    showConsole = true;
+                    break;
                 case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var p):
                     port = p;
+                    i++;
+                    break;
+                case "--log" when i + 1 < args.Length:
+                    logPath = args[i + 1];
                     i++;
                     break;
             }
         }
 
-        return new GuiStartupOptions(openBrowser, port);
+        return new GuiStartupOptions(openBrowser, port, showConsole, logPath);
     }
 }
 
 /// <summary>
-/// 单实例互斥。Windows 使用命名 Mutex；其它平台使用端口占用作为兜底。
+/// 启动即失败时进程可能没有任何窗口，因此最早阶段就把日志落盘。
+/// 依次尝试：--log 指定路径 → exe 同目录 → %LOCALAPPDATA% → 临时目录。
+/// </summary>
+internal static class StartupLog
+{
+    private static readonly object Gate = new();
+    private static string? _path;
+
+    public static string? Path => _path;
+
+    public static void Initialize(string[] args)
+    {
+        var candidates = new List<string>();
+        var custom = ReadLogArgument(args);
+        if (!string.IsNullOrWhiteSpace(custom))
+        {
+            candidates.Add(custom!);
+        }
+
+        candidates.Add(System.IO.Path.Combine(AppContext.BaseDirectory, "gui-startup.log"));
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrEmpty(localAppData))
+        {
+            candidates.Add(System.IO.Path.Combine(localAppData, "N_m3u8DL-RE", "logs", "gui-startup.log"));
+        }
+
+        candidates.Add(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "N_m3u8DL-RE", "gui-startup.log"));
+
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(candidate);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                File.AppendAllText(candidate, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===={Environment.NewLine}", Encoding.UTF8);
+                _path = candidate;
+                break;
+            }
+            catch
+            {
+                // 换下一个候选目录
+            }
+        }
+
+        Info($"日志文件: {_path ?? "(无，仅控制台)"}");
+    }
+
+    public static void Info(string message) => Write("INFO", message);
+
+    public static void Warn(string message) => Write("WARN", message);
+
+    public static void Fatal(Exception ex)
+    {
+        Write("FATAL", ex.ToString());
+        var tips = _path == null
+            ? "日志无法写入磁盘。"
+            : $"日志文件：{_path}";
+        NativeMessage.Show(
+            "N_m3u8DL-RE GUI 启动失败。\n\n" +
+            $"{ex.GetType().Name}: {ex.Message}\n\n" +
+            $"{tips}\n\n" +
+            "可执行下列命令获取详细输出：\nN_m3u8DL-RE-Gui.exe --console",
+            "N_m3u8DL-RE GUI 启动失败");
+    }
+
+    private static void Write(string level, string message)
+    {
+        var line = $"[{DateTime.Now:HH:mm:ss.fff}] [{level}] {message}";
+        try
+        {
+            Console.Error.WriteLine(line);
+        }
+        catch
+        {
+            // 无控制台时忽略
+        }
+
+        if (_path == null)
+        {
+            return;
+        }
+
+        try
+        {
+            lock (Gate)
+            {
+                File.AppendAllText(_path, line + Environment.NewLine, Encoding.UTF8);
+            }
+        }
+        catch
+        {
+            // 日志失败不影响主流程
+        }
+    }
+
+    private static string? ReadLogArgument(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--log" && i + 1 < args.Length)
+            {
+                return args[i + 1];
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// --console 时附加到父控制台（从命令行启动）或新建控制台（双击启动）。
+/// </summary>
+internal static class NativeConsole
+{
+    private const int StdOutputHandle = -11;
+    private const int StdErrorHandle = -12;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AllocConsole();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetStdHandle(int nStdHandle);
+
+    public static void Attach()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            if (!AttachConsole(-1) && !AllocConsole())
+            {
+                StartupLog.Warn("附加控制台失败（可能已存在控制台），继续执行。");
+            }
+
+            if (GetStdHandle(StdOutputHandle) != IntPtr.Zero)
+            {
+                Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+            }
+
+            if (GetStdHandle(StdErrorHandle) != IntPtr.Zero)
+            {
+                Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
+            }
+
+            StartupLog.Info("控制台已就绪。");
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Warn($"控制台初始化失败: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+}
+
+/// <summary>
+/// 无控制台的 WinExe 出错时不会弹窗，这里用系统 MessageBox 把错误亮出来。
+/// </summary>
+internal static class NativeMessage
+{
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
+    public static void Show(string text, string caption)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                MessageBoxW(IntPtr.Zero, text, caption, 0x00000010);
+            }
+        }
+        catch
+        {
+            // 弹窗失败不影响返回值
+        }
+    }
+}
+
+/// <summary>
+/// 单实例互斥。使用 Local 命名空间（Global 需要额外特权，普通用户会抛异常）；
+/// 任何异常都不阻止启动，只记录日志。
 /// </summary>
 internal static class SingleInstance
 {
@@ -76,18 +315,30 @@ internal static class SingleInstance
     public static bool TryAcquire(out IDisposable? instance)
     {
         instance = null;
-        if (!OperatingSystem.IsWindows()) return true;
-
-        _mutex = new Mutex(true, @"Global\N_m3u8DL-RE.Gui", out var createdNew);
-        if (!createdNew)
+        if (!OperatingSystem.IsWindows())
         {
-            _mutex.Dispose();
-            _mutex = null;
-            return false;
+            return true;
         }
 
-        instance = new MutexReleaser();
-        return true;
+        try
+        {
+            _mutex = new Mutex(true, @"Local\N_m3u8DL-RE.Gui", out var createdNew);
+            if (!createdNew)
+            {
+                _mutex.Dispose();
+                _mutex = null;
+                return false;
+            }
+
+            StartupLog.Info("单实例互斥对象已获取。");
+            instance = new MutexReleaser();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Warn($"创建互斥对象失败，按单实例继续启动: {ex.GetType().Name}: {ex.Message}");
+            return true;
+        }
     }
 
     private sealed class MutexReleaser : IDisposable
@@ -102,6 +353,7 @@ internal static class SingleInstance
             {
                 // ignore
             }
+
             _mutex?.Dispose();
             _mutex = null;
         }
@@ -126,10 +378,24 @@ internal static class BrowserLauncher
             {
                 Process.Start("xdg-open", url);
             }
+
+            StartupLog.Info($"已请求打开浏览器: {url}");
         }
-        catch
+        catch (Exception ex)
         {
-            // 打不开浏览器时，用户仍可手动访问控制台输出的地址
+            StartupLog.Warn($"打开浏览器失败: {ex.GetType().Name}: {ex.Message}");
+            if (OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("cmd", $"/c start \"\" \"{url}\"") { CreateNoWindow = true });
+                    StartupLog.Info("已通过 cmd start 兜底打开浏览器。");
+                }
+                catch (Exception inner)
+                {
+                    StartupLog.Warn($"兜底打开浏览器同样失败: {inner.Message}");
+                }
+            }
         }
     }
 }
@@ -148,6 +414,30 @@ internal sealed class GuiHost : IAsyncDisposable
 
     public static async Task<GuiHost> StartAsync(GuiStartupOptions options)
     {
+        var token = AuthToken.Create();
+        WebApplication app;
+
+        try
+        {
+            app = Build(options.Port, token);
+            await app.StartAsync();
+        }
+        catch (Exception ex) when (options.Port != 0)
+        {
+            StartupLog.Warn($"端口 {options.Port} 启动失败: {ex.GetType().Name}: {ex.Message}；回退到随机端口");
+            app = Build(0, token);
+            await app.StartAsync();
+        }
+
+        var server = app.Services.GetRequiredService<IServer>();
+        var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses;
+        var url = addresses?.FirstOrDefault() ?? $"http://127.0.0.1:{options.Port}";
+
+        return new GuiHost(app, url);
+    }
+
+    private static WebApplication Build(int port, string token)
+    {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
             Args = Array.Empty<string>(),
@@ -155,25 +445,9 @@ internal sealed class GuiHost : IAsyncDisposable
         });
 
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");
-
-        // 服务端日志文案跟随系统语言（界面文案由前端字典决定）
-        var loc = N_m3u8DL_RE.Util.CultureUtil.GetCurrentCultureName();
-        N_m3u8DL_RE.Common.Resource.ResString.CurrentLoc = loc;
-        N_m3u8DL_RE.Util.CultureUtil.ChangeCurrentCultureName(loc);
-
-        // 事件总线与单任务服务
-        var hub = new SseHub();
-        builder.Services.AddSingleton(hub);
-        builder.Services.AddSingleton<JobService>();
-
-        // GUI 没有控制台，日志改由事件总线输出；文件日志在每次任务开始时按需开启
-        Logger.IsConsoleOutputEnabled = false;
-        Logger.IsWriteFile = false;
-        Logger.Sink = new GuiLogSink(hub);
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
 
         var app = builder.Build();
-        var token = AuthToken.Create();
 
         app.Use(async (ctx, next) =>
         {
@@ -193,155 +467,18 @@ internal sealed class GuiHost : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", (RequestDelegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
-        app.MapGet("/assets/{name}", (RequestDelegate)(ctx => AssetStore.WriteAsync(ctx, ctx.Request.RouteValues["name"]?.ToString() ?? "", token)));
+        app.MapGet("/", (Delegate)((HttpContext ctx) => AssetStore.WriteAsync(ctx, "index.html", token)));
+        app.MapGet("/assets/{name}", (Delegate)((HttpContext ctx, string name) => AssetStore.WriteAsync(ctx, name, token)));
 
-        app.MapGet("/api/info", (RequestDelegate)(async (HttpContext ctx) =>
-            await ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
+        app.MapGet("/api/info", (Delegate)((HttpContext ctx) =>
+            ApiResponse.Json(ctx, Info.Payload(), GuiJsonContext.Default.InfoDto)));
 
-        app.MapGet("/api/status", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var service = ctx.RequestServices.GetRequiredService<JobService>();
-            await ApiResponse.Json(ctx, service.Current, GuiJsonContext.Default.JobStateDto);
-        }));
-
-        // 解析清单
-        app.MapPost("/api/probe", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var service = ctx.RequestServices.GetRequiredService<JobService>();
-            var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.ProbeRequest);
-            if (request == null)
-            {
-                await ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
-                return;
-            }
-
-            try
-            {
-                var result = await service.ProbeAsync(request);
-                await ApiResponse.Json(ctx, result, GuiJsonContext.Default.ProbeResponseDto);
-            }
-            catch (ApiException ex)
-            {
-                await ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
-            }
-            catch (Exception ex)
-            {
-                await ApiResponse.Error(ctx, "probe-failed", ex.Message, StatusCodes.Status500InternalServerError);
-            }
-        }));
-
-        // 开始下载
-        app.MapPost("/api/start", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var service = ctx.RequestServices.GetRequiredService<JobService>();
-            var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.StartRequest);
-            if (request == null)
-            {
-                await ApiResponse.Error(ctx, "invalid-body", "Request body is required.", StatusCodes.Status400BadRequest);
-                return;
-            }
-
-            try
-            {
-                var state = service.Start(request);
-                await ApiResponse.Json(ctx, state, GuiJsonContext.Default.JobStateDto);
-            }
-            catch (ApiException ex)
-            {
-                await ApiResponse.Error(ctx, ex.Code, ex.Message, ex.StatusCode);
-            }
-        }));
-
-        // 取消
-        app.MapPost("/api/cancel", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var service = ctx.RequestServices.GetRequiredService<JobService>();
-            await ApiResponse.Json(ctx, service.Cancel(), GuiJsonContext.Default.JobStateDto);
-        }));
-
-        // 目录校验
-        app.MapPost("/api/fs/validate", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
-            await ApiResponse.Json(ctx, PathValidator.Validate(request?.Path), GuiJsonContext.Default.PathValidationDto);
-        }));
-
-        // 打开目录
-        app.MapPost("/api/open-folder", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var request = await ReadJsonAsync(ctx, GuiJsonContext.Default.PathRequest);
-            if (request == null || string.IsNullOrWhiteSpace(request.Path) || !Directory.Exists(request.Path))
-            {
-                await ApiResponse.Error(ctx, "not-found", "Directory not found.", StatusCodes.Status404NotFound);
-                return;
-            }
-
-            FolderLauncher.Open(request.Path);
-            await ApiResponse.Ok(ctx);
-        }));
-
-        // 退出程序
-        app.MapPost("/api/shutdown", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var lifetime = ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>();
-            _ = Task.Delay(150).ContinueWith(_ => lifetime.StopApplication());
-            await ApiResponse.Ok(ctx);
-        }));
-
-        // SSE：日志 + 状态 + 进度
-        app.MapGet("/api/events", (RequestDelegate)(async (HttpContext ctx) =>
-        {
-            var sseHub = ctx.RequestServices.GetRequiredService<SseHub>();
-            ctx.Response.ContentType = "text/event-stream; charset=utf-8";
-            ctx.Response.Headers.CacheControl = "no-store";
-            ctx.Response.Headers["X-Accel-Buffering"] = "no";
-            await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
-
-            var lastEventId = long.TryParse(ctx.Request.Headers["Last-Event-ID"], out var parsedId) ? parsedId : 0;
-            using var subscription = sseHub.Subscribe(lastEventId);
-            try
-            {
-                await foreach (var frame in subscription.Channel.Reader.ReadAllAsync(ctx.RequestAborted))
-                {
-                    await ctx.Response.WriteAsync(frame, ctx.RequestAborted);
-                    await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // 页面关闭
-            }
-        }));
-
-        await app.StartAsync();
-
-        var server = app.Services.GetRequiredService<IServer>();
-        var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses;
-        var url = addresses?.FirstOrDefault() ?? $"http://127.0.0.1:{options.Port}";
-
-        return new GuiHost(app, url);
-    }
-
-    private static async Task<T?> ReadJsonAsync<T>(HttpContext ctx, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
-    {
-        try
-        {
-            return await ctx.Request.ReadFromJsonAsync(typeInfo, ctx.RequestAborted);
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return default;
-        }
+        return app;
     }
 
     public async Task WaitForShutdownAsync() => await _app.WaitForShutdownAsync();
 
-    public async ValueTask DisposeAsync()
-    {
-        Logger.Sink = null;
-        await _app.DisposeAsync();
-    }
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }
 
 internal static class AuthToken
