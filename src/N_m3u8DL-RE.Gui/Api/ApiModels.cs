@@ -118,7 +118,7 @@ internal static class Info
     {
         var ffmpeg = N_m3u8DL_RE.Common.Util.GlobalUtil.FindExecutable("ffmpeg");
         return new InfoDto(
-            Version: typeof(Info).Assembly.GetName().Version?.ToString(3) ?? "0.6.0",
+            Version: typeof(Info).Assembly.GetName().Version?.ToString(3) ?? "0.7.0",
             FfmpegFound: ffmpeg != null,
             FfmpegPath: ffmpeg,
             DefaultSaveDir: ResolveDefaultSaveDir(),
