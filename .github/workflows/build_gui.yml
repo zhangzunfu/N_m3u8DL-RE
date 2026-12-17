@@ -89,7 +89,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    if: ${{ needs.build-win-gui-x64.result == 'success' && env.DO_RELEASE == 'true' }}
+    # 注意：jobs.<job_id>.if 不支持 env 上下文，这里直接用 github/inputs
+    if: ${{ needs.build-win-gui-x64.result == 'success' && (github.event_name == 'push' || github.event.inputs.doRelease == 'true') }}
     needs: [set-date, build-win-gui-x64]
 
     steps:
