@@ -1,25 +1,37 @@
 name: Build Gui (Windows 11)
 
 # 本地 Web UI 版 GUI 独立发版，不参与 CLI 的发布矩阵
+# 触发方式：
+#   1) 推送 gui-* 前缀的 tag（工作流只在 feature 分支时也可用）
+#   2) workflow_dispatch（工作流需已存在于默认分支才可直接触发）
 on:
+  push:
+    tags:
+      - 'gui-*'
   workflow_dispatch:
     inputs:
       doRelease:
         description: 'Publish a separate GUI release'
         type: boolean
-        default: false
+        default: true
         required: false
       tag:
-        description: 'Release version tag (e.g. v0.6.0-gui)'
-        required: true
+        description: 'Release version tag without gui- prefix (e.g. v0.6.0)'
+        required: false
+        default: ''
       ref:
         type: string
         description: 'Git ref from which to build'
-        required: true
-        default: 'main'
+        required: false
+        default: 'feature/gui-web-mvp'
 
 env:
   DOTNET_SDK_VERSION: "10.0.300"
+  # tag 推送时总是发布 Release；手动触发时看 doRelease
+  DO_RELEASE: ${{ github.event_name == 'push' || github.event.inputs.doRelease }}
+  # tag 推送直接用 tag 名；手动触发时补上 gui- 前缀
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || format('gui-{0}', github.event.inputs.tag) }}
+  BUILD_REF: ${{ github.event_name == 'push' && github.ref || github.event.inputs.ref }}
 
 jobs:
   set-date:
@@ -38,9 +50,16 @@ jobs:
     needs: set-date
 
     steps:
-      - uses: actions/checkout@v1
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.ref }}
+          ref: ${{ env.BUILD_REF }}
+
+      - name: Show build ref
+        shell: bash
+        run: |
+          echo "ref=${{ env.BUILD_REF }}"
+          git log --oneline -1
 
       - name: Install zip
         run: choco install zip --no-progress --yes
@@ -54,6 +73,7 @@ jobs:
         run: dotnet publish src/N_m3u8DL-RE.Gui -r win-x64 -c Release -o artifact-gui
 
       - name: Package [win-gui-x64]
+        shell: bash
         run: |
           cd artifact-gui
           zip ../N_m3u8DL-RE-Gui_${{ needs.set-date.outputs.date }}_win-x64.zip N_m3u8DL-RE-Gui.exe
@@ -69,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    if: ${{ github.event.inputs.doRelease == 'true' }}
+    if: ${{ needs.build-win-gui-x64.result == 'success' && env.DO_RELEASE == 'true' }}
     needs: [set-date, build-win-gui-x64]
 
     steps:
@@ -79,9 +99,15 @@ jobs:
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1
         with:
-          tag: gui-${{ github.event.inputs.tag }}
-          name: N_m3u8DL-RE GUI ${{ github.event.inputs.tag }}
+          tag: ${{ env.RELEASE_TAG }}
+          name: N_m3u8DL-RE GUI ${{ env.RELEASE_TAG }}
           artifacts: "win-gui-x64/*"
+          body: |
+            本地 Web UI 版 GUI 的 Windows 11 独立发布包（Native AOT，win-x64）。
+
+            - 用法：解压后双击 `N_m3u8DL-RE-Gui.exe`，程序只监听 127.0.0.1 并自动打开浏览器。
+            - 依赖：系统中需有 `ffmpeg`（界面右上角会显示检测结果）。
+            - 该版本不参与 CLI 的跨平台发布矩阵，命令行入口与行为不受影响。
           draft: false
           allowUpdates: true
           generateReleaseNotes: true
